@@ -7,7 +7,7 @@ import { Home } from './pages/Home.jsx';
 import { Join } from './pages/Join.jsx';
 import { Login } from './pages/Login.jsx';
 import { Pay } from './pages/Pay.jsx';
-import { Approvals, MemberDetail, Members, Settings, StaffArea } from './pages/Staff.jsx';
+import { Approvals, MemberDetail, Members, Settings, StaffArea, StaffTeam } from './pages/Staff.jsx';
 
 function Logo() {
   const [missing, setMissing] = useState(false);
@@ -47,6 +47,7 @@ function App() {
             <Route path="members" element={<Members />} />
             <Route path="members/:id" element={<MemberDetail />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="team" element={<StaffTeam />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

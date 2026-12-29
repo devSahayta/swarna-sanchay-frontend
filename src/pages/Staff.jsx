@@ -3,6 +3,7 @@ import {
   Link,
   NavLink,
   Outlet,
+  useNavigate,
   useOutletContext,
   useParams,
 } from "react-router-dom";
@@ -100,6 +101,9 @@ function StaffHome({ signOut }) {
         </NavLink>
         <NavLink to="/staff/members">Members ({data.members})</NavLink>
         <NavLink to="/staff/settings">Rate & UPI</NavLink>
+        {data.staff.role === "admin" && (
+          <NavLink to="/staff/team">Staff</NavLink>
+        )}
       </nav>
       <div className="row between small mute">
         {settings.rate ? (
@@ -530,9 +534,63 @@ function CounterPayment({ member, book, settings, today, action, done }) {
   );
 }
 
+function DangerZone({ member, action }) {
+  const navigate = useNavigate();
+  const { reloadSummary } = useOutletContext();
+  const [confirming, setConfirming] = useState(false);
+  const remove = () =>
+    action.run("Removing…", async () => {
+      await api(`/staff/members/${member.id}`, {
+        method: "DELETE",
+        token: "staff",
+      });
+      await reloadSummary();
+      navigate("/staff/members");
+      return "";
+    });
+  return (
+    <section className="card item">
+      <h3>Danger zone</h3>
+      <p className="small mute">
+        Permanently delete {member.name}
+        {member.acNo ? ` (${member.acNo})` : ""}, all their payments and
+        uploaded files. This cannot be undone.
+      </p>
+      {confirming ? (
+        <div className="row">
+          <button
+            className="btn no sm"
+            onClick={remove}
+            disabled={!!action.busy}
+          >
+            Yes, permanently delete
+          </button>
+          <button
+            className="btn ghost sm"
+            onClick={() => setConfirming(false)}
+            disabled={!!action.busy}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className="row">
+          <button
+            className="btn no sm"
+            onClick={() => setConfirming(true)}
+            disabled={!!action.busy}
+          >
+            Remove member
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MemberDetail() {
   const { id } = useParams();
-  const { settings, today } = useOutletContext();
+  const { settings, today, staff } = useOutletContext();
   const { data, error, reload } = useLoad(`/staff/members/${id}`, {
     token: "staff",
     every: REFRESH,
@@ -563,6 +621,9 @@ export function MemberDetail() {
               action={action}
               done={reload}
             />
+          )}
+          {staff.role === "admin" && (
+            <DangerZone member={data.member} action={action} />
           )}
         </>
       )}
@@ -698,5 +759,160 @@ function AdminAlerts() {
         </div>
       )}
     </form>
+  );
+}
+
+const ROLES = ["Staff", "Admin"];
+
+export function StaffTeam() {
+  const { staff } = useOutletContext();
+  const { data, error, reload } = useLoad("/staff/staff", {
+    token: "staff",
+    every: REFRESH,
+  });
+  const action = useAction();
+  const [form, setForm] = useState({ username: "", name: "", role: ROLES[0] });
+  const [cred, setCred] = useState(null); // one-time { username, password } to show
+  const f = (key) => ({
+    value: form[key],
+    onChange: (v) => setForm({ ...form, [key]: v }),
+  });
+
+  if (staff.role !== "admin")
+    return <p className="mute">Only an admin can manage staff.</p>;
+
+  const add = () =>
+    action.run("Adding…", async () => {
+      const res = await post(
+        "/staff/staff",
+        {
+          username: form.username,
+          name: form.name,
+          role: form.role.toLowerCase(),
+        },
+        "staff",
+      );
+      setCred(res);
+      setForm({ username: "", name: "", role: ROLES[0] });
+      await reload();
+      return `${res.username} added.`;
+    });
+
+  const toggle = (s) =>
+    action.run(s.active ? "Switching off…" : "Switching on…", async () => {
+      await post(`/staff/staff/${s.id}/active`, { active: !s.active }, "staff");
+      await reload();
+      return `${s.username} ${s.active ? "switched off" : "switched on"}.`;
+    });
+
+  const resetPw = (s) =>
+    action.run("Resetting…", async () => {
+      const res = await post(`/staff/staff/${s.id}/password`, {}, "staff");
+      setCred(res);
+      return `New password set for ${res.username}.`;
+    });
+
+  return (
+    <>
+      <Messages {...action} />
+      {cred && (
+        <div className="msg okm" role="status">
+          <b>Password for {cred.username}</b> — copy it now, it won’t be shown
+          again:
+          <div className="row gap">
+            <code className="big">{cred.password}</code>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => navigator.clipboard?.writeText(cred.password)}
+            >
+              Copy
+            </button>
+            <button
+              type="button"
+              className="link"
+              onClick={() => setCred(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+      <form
+        className="card"
+        style={{ maxWidth: 560 }}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <h2>Add staff</h2>
+        <div className="grid">
+          <Field
+            label="Username"
+            req
+            autoCapitalize="none"
+            placeholder="e.g. ravi"
+            {...f("username")}
+          />
+          <Field label="Full name" req {...f("name")} />
+          <Field label="Role" type="select" options={ROLES} {...f("role")} />
+        </div>
+        <p className="small mute">
+          A one-time password is generated and shown once. Admins can manage
+          staff, the UPI ID and alerts; staff cannot.
+        </p>
+        <div className="row gap">
+          <button className="btn" disabled={!!action.busy}>
+            Add staff
+          </button>
+        </div>
+      </form>
+      <h2 className="gap-lg">Staff accounts</h2>
+      {!data ? (
+        error ? (
+          <Messages err={error.message} />
+        ) : (
+          <p className="mute loading">Loading…</p>
+        )
+      ) : (
+        <div className="card list">
+          {data.map((s) => (
+            <div className="mrow" key={s.id}>
+              <div>
+                <b>{s.name}</b>
+                <br />
+                <span className="small mute">
+                  @{s.username} · {s.role}
+                  {s.self ? " · you" : ""}
+                </span>
+              </div>
+              <span className={`chip ${s.active ? "c-ok" : "c-bad"}`}>
+                {s.active ? "active" : "off"}
+              </span>
+              <div className="row gap">
+                <button
+                  className="btn ghost sm"
+                  onClick={() => resetPw(s)}
+                  disabled={!!action.busy}
+                >
+                  Reset password
+                </button>
+                {!s.self && (
+                  <button
+                    className={`btn ${s.active ? "no" : "ok"} sm`}
+                    onClick={() => toggle(s)}
+                    disabled={!!action.busy}
+                  >
+                    {s.active ? "Switch off" : "Switch on"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
