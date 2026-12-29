@@ -34,10 +34,11 @@ export async function api(path, { method = 'GET', body, token } = {}) {
 
 export const post = (path, body, token) => api(path, { method: 'POST', body, token });
 
-export function upload(file, kind, token) {
+export function upload(file, kind, token, { path = '/uploads', extra } = {}) {
   if (file.size > 10 * 1024 * 1024) throw new ApiError('Files must be under 10 MB.', 400);
   const form = new FormData();
+  if (extra) for (const [k, val] of Object.entries(extra)) form.set(k, val);
   form.set('kind', kind); // before the file, so the server has it when the file arrives
   form.set('file', file);
-  return api('/uploads', { method: 'POST', body: form, token });
+  return api(path, { method: 'POST', body: form, token });
 }

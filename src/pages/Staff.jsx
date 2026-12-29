@@ -399,6 +399,12 @@ export function Members() {
   );
   return (
     <>
+      <div className="row between">
+        <h2 style={{ margin: 0 }}>Members</h2>
+        <Link className="btn sm" to="/staff/members/new">
+          + Add member
+        </Link>
+      </div>
       <div className="grid gap">
         <Field
           label="Search by name, mobile or A/C"

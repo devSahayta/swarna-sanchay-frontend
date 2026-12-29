@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { OtpForm } from "../components/OtpForm.jsx";
 import {
   Check,
@@ -8,7 +8,7 @@ import {
   Messages,
   UploadField,
 } from "../components/ui.jsx";
-import { post, setToken } from "../lib/api.js";
+import { api, post, setToken } from "../lib/api.js";
 import { age, inr, isMinor, niceDate, today } from "../lib/format.js";
 import { useAction } from "../lib/hooks.js";
 import { ID_TYPES, STATES, TERMS, TERMS_VERSION } from "../lib/scheme-text.js";
@@ -27,6 +27,9 @@ const blankPerson = {
   idType: ID_TYPES[0],
 };
 const blankForm = {
+  mobile: "", // staff mode only; customers get their mobile from the OTP step
+  acNo: "", // staff mode only
+  openDate: "", // staff mode only
   name: "",
   dob: "",
   phone: "",
@@ -59,8 +62,10 @@ const EMAIL = /^\S+@\S+\.\S+$/;
 const overTwoLakh = (d) => Number(d.monthly) * 10 > 200000;
 
 /** First problem on a step, or ''. The server checks everything again. */
-function problem(step, d) {
+function problem(step, d, staffMode = false) {
   if (step === 1) {
+    if (staffMode && !MOBILE.test(d.mobile))
+      return "Enter a valid 10-digit mobile number.";
     if (!d.name.trim()) return "Enter the subscriber’s full name.";
     if (age(d.dob) === null || age(d.dob) < 0 || age(d.dob) >= 120)
       return "Enter a valid date of birth.";
@@ -105,8 +110,14 @@ function problem(step, d) {
     if (!d.idFile) return "Upload a copy of the photo ID.";
     if (!d.photoFile) return "Upload a passport-size photo.";
   }
-  if (step === 4 && !d.tc)
-    return "Please accept the terms and conditions to continue.";
+  if (step === 4) {
+    if (staffMode) {
+      if (!d.acNo.trim()) return "Give the member an A/C No.";
+      if (!d.openDate) return "Pick the opening date.";
+      if (d.openDate > today()) return "The opening date can’t be in the future.";
+    }
+    if (!d.tc) return "Please accept the terms and conditions to continue.";
+  }
   return "";
 }
 
@@ -160,13 +171,36 @@ function PersonFields({ who, value, onChange, mobileRequired }) {
   );
 }
 
-export function Join() {
-  const [step, setStep] = useState(0);
+export function Join({ staff: staffMode = false }) {
+  const ctx = useOutletContext();
+  const reloadSummary = ctx?.reloadSummary;
+  const [step, setStep] = useState(staffMode ? 1 : 0);
   const [mobile, setMobile] = useState("");
   const [token, setJoinToken] = useState("");
-  const [d, setD] = useState(blankForm);
+  const [d, setD] = useState(() =>
+    staffMode ? { ...blankForm, openDate: today() } : blankForm,
+  );
   const action = useAction();
   const navigate = useNavigate();
+  const memberMobile = staffMode ? d.mobile : mobile;
+
+  // Pre-fill the A/C No. with the next free number, like the approvals screen.
+  useEffect(() => {
+    if (!staffMode) return;
+    let live = true;
+    api("/staff/next-ac", { token: "staff" })
+      .then(
+        (r) =>
+          live &&
+          setD((old) =>
+            old.acNo ? old : { ...old, acNo: String(r.nextAc ?? "") },
+          ),
+      )
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [staffMode]);
 
   const set = (key) => (v) => setD((old) => ({ ...old, [key]: v }));
   const f = (key, transform = (v) => v) => ({
@@ -182,15 +216,15 @@ export function Join() {
     scrollTo(0, 0);
   };
   const next = () => {
-    const err = problem(step, d);
+    const err = problem(step, d, staffMode);
     if (err) action.fail(err);
     else if (step < 4) go(step + 1);
     else submit();
   };
   const submit = () =>
-    action.run("Saving your form…", async () => {
+    action.run(staffMode ? "Adding member…" : "Saving your form…", async () => {
       for (const s of [1, 2, 3, 4]) {
-        const err = problem(s, d);
+        const err = problem(s, d, staffMode);
         if (err) {
           setStep(s);
           throw new Error(err);
@@ -203,33 +237,46 @@ export function Join() {
         idFile,
         photoFile,
         monthly,
+        mobile: _m,
+        acNo,
+        openDate,
         ...rest
       } = d;
-      const res = await post(
-        "/enrol",
-        {
-          ...rest,
-          monthly: Number(monthly),
-          nominee: hasNominee ? nominee : null,
-          guardian: minor ? guardian : null,
-          idUpload: idFile.id,
-          photoUpload: photoFile.id,
-          tcVersion: TERMS_VERSION,
-        },
-        token,
-      );
+      const payload = {
+        ...rest,
+        monthly: Number(monthly),
+        nominee: hasNominee ? nominee : null,
+        guardian: minor ? guardian : null,
+        idUpload: idFile.id,
+        photoUpload: photoFile.id,
+        tcVersion: TERMS_VERSION,
+      };
+      if (staffMode) {
+        const res = await post(
+          "/staff/members",
+          { ...payload, mobile: memberMobile, acNo, openDate },
+          "staff",
+        );
+        await reloadSummary?.();
+        navigate(`/staff/members/${res.id}`, { replace: true });
+        return;
+      }
+      const res = await post("/enrol", payload, token);
       setToken("customer", res.token);
       navigate("/pay/instalment", { replace: true, state: { enrolled: true } });
     });
 
+  const stepList = staffMode ? [1, 2, 3, 4] : [0, 1, 2, 3, 4];
   const progress = (
     <>
       <div className="steps" aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((i) => (
+        {stepList.map((i) => (
           <i key={i} className={i <= step ? "on" : ""} />
         ))}
       </div>
-      <p className="small mute">Step {step + 1} of 5</p>
+      <p className="small mute">
+        Step {staffMode ? step : step + 1} of {stepList.length}
+      </p>
     </>
   );
 
@@ -284,7 +331,18 @@ export function Join() {
                 max={today()}
                 {...f("dob")}
               />
-              <Field label="Mobile (M), verified" value={mobile} disabled />
+              {staffMode ? (
+                <Field
+                  label="Mobile (M)"
+                  req
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  {...f("mobile", digits)}
+                />
+              ) : (
+                <Field label="Mobile (M), verified" value={mobile} disabled />
+              )}
               <Field
                 label="Phone (T)"
                 type="tel"
@@ -442,7 +500,9 @@ export function Join() {
               <UploadField
                 label="Copy of photo ID (photo or PDF)"
                 kind="id"
-                token={token}
+                token={staffMode ? "staff" : token}
+                path={staffMode ? "/staff/uploads" : undefined}
+                extra={staffMode ? { mobile: d.mobile } : undefined}
                 value={d.idFile}
                 onChange={set("idFile")}
                 action={action}
@@ -450,7 +510,9 @@ export function Join() {
               <UploadField
                 label="Passport-size photo"
                 kind="photo"
-                token={token}
+                token={staffMode ? "staff" : token}
+                path={staffMode ? "/staff/uploads" : undefined}
+                extra={staffMode ? { mobile: d.mobile } : undefined}
                 value={d.photoFile}
                 onChange={set("photoFile")}
                 action={action}
@@ -462,10 +524,26 @@ export function Join() {
         {step === 4 && (
           <>
             <h2>Review and accept</h2>
+            {staffMode && (
+              <div className="grid gap">
+                <Field
+                  label="A/C No."
+                  req
+                  {...f("acNo", (v) => v.toUpperCase())}
+                />
+                <Field
+                  label="Opening date"
+                  req
+                  type="date"
+                  max={today()}
+                  {...f("openDate")}
+                />
+              </div>
+            )}
             <Details
               rows={[
                 ["Name", d.name],
-                ["Mobile", mobile],
+                ["Mobile", memberMobile],
                 ["Date of birth", niceDate(d.dob)],
                 ["Email", d.email || "—"],
                 ["PAN", d.pan || "—"],
@@ -504,12 +582,20 @@ export function Join() {
               </ol>
             </details>
             <Check
-              label="I have read all the terms and conditions of the SWARNA SANCHAY SCHEME and I agree to abide by the same."
+              label={
+                staffMode
+                  ? "The subscriber has read and accepted all the terms and conditions of the SWARNA SANCHAY SCHEME."
+                  : "I have read all the terms and conditions of the SWARNA SANCHAY SCHEME and I agree to abide by the same."
+              }
               checked={d.tc}
               onChange={set("tc")}
             />
             <Check
-              label="I give consent to receive messages from Navratna Jewellers on WhatsApp, SMS or other social media, and calls about its products and offers."
+              label={
+                staffMode
+                  ? "The subscriber consents to receive messages from Navratna Jewellers on WhatsApp, SMS or other social media, and calls about its products and offers."
+                  : "I give consent to receive messages from Navratna Jewellers on WhatsApp, SMS or other social media, and calls about its products and offers."
+              }
               checked={d.consent}
               onChange={set("consent")}
             />
@@ -531,7 +617,9 @@ export function Join() {
             {step === 3
               ? "Review"
               : step === 4
-                ? "Submit and pay first instalment"
+                ? staffMode
+                  ? "Add member"
+                  : "Submit and pay first instalment"
                 : "Continue"}
           </button>
         </div>

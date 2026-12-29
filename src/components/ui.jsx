@@ -43,11 +43,11 @@ export const Details = ({ rows }) => (
 const PHOTO = 'image/jpeg,image/png,image/webp';
 
 /** Picks and uploads a file. value and onChange carry { id, url, pdf } from the server. */
-export function UploadField({ label, kind, token, value, onChange, action }) {
+export function UploadField({ label, kind, token, value, onChange, action, path, extra }) {
   const pick = (e) => {
     const file = e.target.files[0];
     e.target.value = '';
-    if (file) action.run('Uploading…', async () => onChange(await upload(file, kind, token)));
+    if (file) action.run('Uploading…', async () => onChange(await upload(file, kind, token, { path, extra })));
   };
   return (
     <div className="f">

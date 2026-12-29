@@ -45,6 +45,7 @@ function App() {
           <Route path="/staff" element={<StaffArea />}>
             <Route index element={<Approvals />} />
             <Route path="members" element={<Members />} />
+            <Route path="members/new" element={<Join staff />} />
             <Route path="members/:id" element={<MemberDetail />} />
             <Route path="settings" element={<Settings />} />
             <Route path="team" element={<StaffTeam />} />
