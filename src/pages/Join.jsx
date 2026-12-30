@@ -481,11 +481,22 @@ export function Join({ staff: staffMode = false }) {
               </div>
             </div>
             {overTwoLakh(d) && (
-              <p className="msg info">
+              <div className="msg info">
                 This plan totals over ₹2 lakh, so PAN and Aadhaar are both
                 mandatory: enter the PAN in the subscriber details, and choose
                 and upload Aadhaar as the photo ID below.
-              </p>
+                {!d.pan && (
+                  <div className="row gap">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => go(1)}
+                    >
+                      Add PAN in subscriber details
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
             <div className="grid gap">
               <Field
