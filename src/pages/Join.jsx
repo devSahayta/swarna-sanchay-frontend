@@ -59,6 +59,8 @@ const MOBILE = /^[6-9]\d{9}$/;
 const PIN = /^\d{6}$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const EMAIL = /^\S+@\S+\.\S+$/;
+// Over ₹2 lakh across the 10-month tenure: PAN and Aadhaar are both mandatory.
+const overTwoLakh = (d) => Number(d.monthly) * 10 > 200000;
 
 /** First problem on a step, or ''. The server checks everything again. */
 function problem(step, d, staffMode = false) {
@@ -100,6 +102,10 @@ function problem(step, d, staffMode = false) {
     const amount = Number(d.monthly);
     if (!(amount >= 3000) || amount % 1000)
       return "Monthly amount must be at least ₹3,000, in steps of ₹1,000.";
+    if (overTwoLakh(d) && !d.pan)
+      return "Over ₹2 lakh in 10 months: PAN is mandatory. Add it in the subscriber details.";
+    if (overTwoLakh(d) && d.idType !== ID_TYPES[0])
+      return "Over ₹2 lakh in 10 months: Aadhaar is mandatory. Choose Aadhaar as the photo ID and upload it.";
     if (d.idType === "Other" && !d.idOther.trim())
       return "Say which photo ID you are using.";
     if (!d.idFile) return "Upload a copy of the photo ID.";
@@ -360,6 +366,7 @@ export function Join({ staff: staffMode = false }) {
               />
               <Field
                 label="PAN Card No."
+                req={overTwoLakh(d)}
                 maxLength={10}
                 placeholder="ABCDE1234F"
                 {...f("pan", (v) => v.toUpperCase())}
@@ -473,6 +480,13 @@ export function Join({ staff: staffMode = false }) {
                 <b className="big">{inr(Number(d.monthly) * 10)}</b>
               </div>
             </div>
+            {overTwoLakh(d) && (
+              <p className="msg info">
+                This plan totals over ₹2 lakh, so PAN and Aadhaar are both
+                mandatory: enter the PAN in the subscriber details, and choose
+                and upload Aadhaar as the photo ID below.
+              </p>
+            )}
             <div className="grid gap">
               <Field
                 label="Photo ID proof"
