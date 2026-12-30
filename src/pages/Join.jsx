@@ -59,7 +59,6 @@ const MOBILE = /^[6-9]\d{9}$/;
 const PIN = /^\d{6}$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const EMAIL = /^\S+@\S+\.\S+$/;
-const overTwoLakh = (d) => Number(d.monthly) * 10 > 200000;
 
 /** First problem on a step, or ''. The server checks everything again. */
 function problem(step, d, staffMode = false) {
@@ -101,10 +100,6 @@ function problem(step, d, staffMode = false) {
     const amount = Number(d.monthly);
     if (!(amount >= 3000) || amount % 1000)
       return "Monthly amount must be at least ₹3,000, in steps of ₹1,000.";
-    if (overTwoLakh(d) && !d.pan)
-      return "Over ₹2 lakh in 10 months: go back to step 2 and add the PAN.";
-    if (overTwoLakh(d) && d.idType !== ID_TYPES[0])
-      return "Over ₹2 lakh in 10 months: choose Aadhaar as the photo ID and upload it.";
     if (d.idType === "Other" && !d.idOther.trim())
       return "Say which photo ID you are using.";
     if (!d.idFile) return "Upload a copy of the photo ID.";
@@ -478,12 +473,6 @@ export function Join({ staff: staffMode = false }) {
                 <b className="big">{inr(Number(d.monthly) * 10)}</b>
               </div>
             </div>
-            {overTwoLakh(d) && (
-              <p className="msg info">
-                Over ₹2 lakh in 10 months: PAN and Aadhaar are both mandatory.
-                Add your PAN on step 2 and upload your Aadhaar here.
-              </p>
-            )}
             <div className="grid gap">
               <Field
                 label="Photo ID proof"

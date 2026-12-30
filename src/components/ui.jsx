@@ -44,21 +44,33 @@ const PHOTO = 'image/jpeg,image/png,image/webp';
 
 /** Picks and uploads a file. value and onChange carry { id, url, pdf } from the server. */
 export function UploadField({ label, kind, token, value, onChange, action, path, extra }) {
+  const [uploading, setUploading] = useState(false);
   const pick = (e) => {
     const file = e.target.files[0];
     e.target.value = '';
-    if (file) action.run('Uploading…', async () => onChange(await upload(file, kind, token, { path, extra })));
+    if (!file) return;
+    setUploading(true);
+    action.run('Uploading…', async () => {
+      try {
+        onChange(await upload(file, kind, token, { path, extra }));
+      } finally {
+        setUploading(false);
+      }
+    });
   };
+  const busy = uploading || !!action.busy;
   return (
     <div className="f">
       <span>{label}</span>
       <div className="row">
-        {value && (value.pdf
+        {uploading ? (
+          <span className="uploading"><span className="spinner" aria-hidden="true" /> Uploading…</span>
+        ) : value && (value.pdf
           ? <a href={value.url} target="_blank" rel="noopener noreferrer" className="chip c-ok">Uploaded ✓ view</a>
           : <img className="thumb" src={value.url} alt={`Uploaded: ${label}`} />)}
-        <label className="btn ghost sm">
-          {value ? 'Replace' : 'Choose file'}
-          <input type="file" className="visually-hidden" accept={kind === 'id' ? `${PHOTO},application/pdf` : PHOTO} onChange={pick} disabled={!!action.busy} />
+        <label className={`btn ghost sm${busy ? ' is-busy' : ''}`} aria-disabled={busy}>
+          {uploading ? (<><span className="spinner" aria-hidden="true" /> Uploading…</>) : value ? 'Replace' : 'Choose file'}
+          <input type="file" className="visually-hidden" accept={kind === 'id' ? `${PHOTO},application/pdf` : PHOTO} onChange={pick} disabled={busy} />
         </label>
       </div>
     </div>
